@@ -7,12 +7,14 @@
 
 #include "button.h"
 #include "led.h"
+#include "buzzer.h"
 
 static const char *TAG = "example";
 
 #define BLINK_PERIOD_MS 400
 
 uint32_t blink_period_ms =  BLINK_PERIOD_MS;
+bool fast_siren = false;
 
 static button_t BLINK_BTN_GPIO = {
     .gpio_num = 14,
@@ -60,12 +62,23 @@ static void switch_led_blinking(void *pvParameters) {
     while (1) {
         if(BLINK_BTN_GPIO.state) {
             blink_period_ms = BLINK_PERIOD_MS / 4;
+            fast_siren = true;
             // boot потрібно реверсувати бо кнопка по замовчуванню в HIGHT стані, а при натисканні LOW 
         } else if (!(BOOT_BTN_GPIO.state)) {
-            blink_period_ms = BLINK_PERIOD_MS ;
+            blink_period_ms = BLINK_PERIOD_MS;
+            fast_siren = false;
         }
     
      vTaskDelay(pdMS_TO_TICKS(20)); 
+    }
+}
+
+void play_police_siren(bool fast) {
+    for (int freq = 600; freq <= 1400; freq += fast ? 40 : 20) {
+        play_note(freq, 10);
+    }
+    for (int freq = 1400; freq >= 600; freq -= fast ? 40 : 20) {
+        play_note(freq, 10);
     }
 }
 
@@ -73,4 +86,10 @@ void app_main(void)
 {
     xTaskCreate(blink, "blink", 4048, NULL, 5, NULL);
     xTaskCreate(switch_led_blinking, "switch_led_blinking", 4048, NULL, 5, NULL);
+    
+    init_buzzer();
+
+    while (1) {
+        play_police_siren(fast_siren);
+    }
 }
