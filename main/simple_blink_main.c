@@ -5,118 +5,72 @@
 #include "esp_log.h"
 #include "sdkconfig.h"
 
+#include "button.h"
+#include "led.h"
+
 static const char *TAG = "example";
 
-#define BOOT_BTN_GPIO 0
-#define BLINK_RED_GPIO 20 
-#define BLINK_BLUE_GPIO 39
-#define BLINK_BTN_GPIO 14
-#define BLINK_PERIOD_MS 200
+#define BLINK_PERIOD_MS 400
 
-static uint8_t s_red_led_state = 0;
-static uint8_t s_blue_led_state = 0;
+uint32_t blink_period_ms =  BLINK_PERIOD_MS;
 
-bool quick_blink = false;
+static button_t BLINK_BTN_GPIO = {
+    .gpio_num = 14,
+    .press_count = 0,
+    .state = false
+};
 
-bool quick_blink_pressed = false;
-bool slow_blink_pressed = false;
+static button_t BOOT_BTN_GPIO = {
+    .gpio_num = 0,
+    .press_count = 0,
+    .state = false
+};
 
-static void configure_led(uint8_t gpio_num)
-{
-    gpio_config_t io_conf = {
-        .pin_bit_mask = (1ULL << gpio_num),
-        .mode = GPIO_MODE_OUTPUT,
-        .pull_up_en = 0,
-        .pull_down_en = 0,
-        .intr_type = GPIO_INTR_DISABLE,
-    };
+static led_t RED_LED = {
+    .gpio_num = 20,
+    .state = false,
+    .blink_period_ms = BLINK_PERIOD_MS
+};
 
-    gpio_config(&io_conf);
-    gpio_set_level(gpio_num, 0);
-  }
-
-static void configure_button(uint8_t gpio_num)
-{
-    gpio_config_t io_conf = {
-        .pin_bit_mask = (1ULL << gpio_num),
-        .mode = GPIO_MODE_INPUT,
-                .pull_up_en = 1,
-        .pull_down_en = 0,
-        .intr_type = GPIO_INTR_DISABLE,
-    };
-
-    gpio_config(&io_conf);
-}
-
-static int debounce(int8_t gpio_num)
-{
-  if(gpio_get_level(gpio_num) != 1) {
-    return -1;
-  } 
-
-  vTaskDelay(pdMS_TO_TICKS(20));
-
-  if(gpio_get_level(gpio_num) == 0) {
-    return -1;
-  }
-
-  return gpio_num;
-}
-
+static led_t BLUE_LED = {
+    .gpio_num = 39,
+    .state = false,
+    .blink_period_ms = BLINK_PERIOD_MS
+};
 
 static void blink(void *pvParameters) {
-    configure_led(BLINK_RED_GPIO);
-    configure_led(BLINK_BLUE_GPIO);
+    led_init(&RED_LED);
+    led_init(&BLUE_LED);
 
     while (1) {
-        ESP_LOGI(TAG, "Blinking %s", quick_blink ? "quickly" : "slowly");    
-        if(quick_blink) {
-            gpio_set_level(BLINK_RED_GPIO, s_red_led_state);
-            s_red_led_state = !s_red_led_state; 
-            vTaskDelay(pdMS_TO_TICKS(BLINK_PERIOD_MS / 3));
+        RED_LED.blink_period_ms = blink_period_ms;
+        BLUE_LED.blink_period_ms = blink_period_ms;
+        
+        RED_LED.state = !RED_LED.state;
+        BLUE_LED.state = !BLUE_LED.state;
 
-            gpio_set_level(BLINK_BLUE_GPIO, s_blue_led_state);
-            s_blue_led_state = !s_blue_led_state;
-            vTaskDelay(pdMS_TO_TICKS(BLINK_PERIOD_MS / 3));
-        } else {
-            gpio_set_level(BLINK_RED_GPIO, s_red_led_state);
-            s_red_led_state = !s_red_led_state; 
-            vTaskDelay(pdMS_TO_TICKS(BLINK_PERIOD_MS));
-
-            gpio_set_level(BLINK_BLUE_GPIO, s_blue_led_state);
-            s_blue_led_state = !s_blue_led_state;
-            vTaskDelay(pdMS_TO_TICKS(BLINK_PERIOD_MS));
-        }
+        vTaskDelay(pdMS_TO_TICKS(blink_period_ms));
     }
 }
 
-
-static void button_task(void *pvParameters) {
-    configure_button(BLINK_BTN_GPIO);
-    configure_button(BOOT_BTN_GPIO);
+static void switch_led_blinking(void *pvParameters) {
+    button_init(&BLINK_BTN_GPIO);
+    button_init(&BOOT_BTN_GPIO);
 
     while (1) {
-        
-    quick_blink_pressed = debounce(BLINK_BTN_GPIO) == BLINK_BTN_GPIO;
-    slow_blink_pressed = !(debounce(BOOT_BTN_GPIO) == BOOT_BTN_GPIO);
-
-        if(quick_blink_pressed) {
-        ESP_LOGI(TAG, "Quick blink button pressed");
-            quick_blink = true;
-        } else if (slow_blink_pressed) {
-            ESP_LOGI(TAG, "Slow blink button pressed");
-            quick_blink = false;
+        if(BLINK_BTN_GPIO.state) {
+            blink_period_ms = BLINK_PERIOD_MS / 4;
+            // boot потрібно реверсувати бо кнопка по замовчуванню в HIGHT стані, а при натисканні LOW 
+        } else if (!(BOOT_BTN_GPIO.state)) {
+            blink_period_ms = BLINK_PERIOD_MS ;
         }
     
      vTaskDelay(pdMS_TO_TICKS(20)); 
     }
-
 }
-
-
 
 void app_main(void)
 {
     xTaskCreate(blink, "blink", 4048, NULL, 5, NULL);
-    xTaskCreate(button_task, "button_task", 4048, NULL, 5, NULL);
+    xTaskCreate(switch_led_blinking, "switch_led_blinking", 4048, NULL, 5, NULL);
 }
